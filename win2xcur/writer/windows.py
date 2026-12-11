@@ -2,6 +2,8 @@ from io import BytesIO
 from itertools import chain
 from typing import List, Tuple
 
+from wand.color import Color
+
 from win2xcur.cursor import CursorFrame
 from win2xcur.parser import ANIParser, CURParser
 
@@ -14,13 +16,19 @@ def to_cur(frame: CursorFrame) -> bytes:
 
     for image in frame:
         clone = image.image.clone()
+        if clone.width != clone.height:
+            # Windows renders cursors in a square box and stretches anything else, so pad with
+            # transparent pixels. Anchoring at the top-left keeps the hotspot valid as is.
+            side = max(clone.width, clone.height)
+            clone.background_color = Color('transparent')
+            clone.extent(width=side, height=side, x=0, y=0)
         if clone.width > 256 or clone.height > 256:
             raise ValueError(f'Image too big for CUR format: {clone.width}x{clone.height}')
         blob = clone.make_blob('png')
         image_data.append(blob)
         x_offset, y_offset = image.hotspot
         directory.append(CURParser.ICON_DIR_ENTRY.pack(
-            clone.height & 0xFF, clone.height & 0xFF, 0, 0, x_offset, y_offset, len(blob), offset
+            clone.width & 0xFF, clone.height & 0xFF, 0, 0, x_offset, y_offset, len(blob), offset
         ))
         offset += len(blob)
 
